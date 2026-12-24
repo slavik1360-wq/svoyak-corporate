@@ -14,7 +14,8 @@
   .team{padding:14px 17px}
   @media(max-width:850px){.team-avatar{width:48px;height:48px}.team{padding:10px 12px}}
 </style>
-<style>.save-state{font-size:14px;font-weight:800;margin:10px 0}.editor-card{padding-bottom:30px}.editor-section .editor-section{background:#181818}.q-edit{align-items:start}.score-controls button{min-width:36px}.team-avatar{width:60px;height:60px}.actions{justify-content:center}.dialog-title{font-size:18px;color:#aaa}.backup-tools{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.cell:disabled:not(.used){color:#555;background:#101010;border-color:#282828;cursor:default}.editor .btn{font-size:14px}.team{min-width:0}.scorebar{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}@media(max-width:600px){.scorebar{grid-template-columns:repeat(2,minmax(0,1fr))}.team-avatar{width:38px;height:38px}.team{gap:5px;padding:8px}.score-controls{margin:0}.score{font-size:18px}}</style></head>
+<style>.save-state{font-size:14px;font-weight:800;margin:10px 0}.editor-card{padding-bottom:30px}.editor-section .editor-section{background:#181818}.q-edit{align-items:start}.score-controls button{min-width:36px}.team-avatar{width:60px;height:60px}.actions{justify-content:center}.dialog-title{font-size:18px;color:#aaa}.backup-tools{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.cell:disabled:not(.used){color:#555;background:#101010;border-color:#282828;cursor:default}.editor .btn{font-size:14px}.team{min-width:0}.scorebar{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}@media(max-width:600px){.scorebar{grid-template-columns:repeat(2,minmax(0,1fr))}.team-avatar{width:38px;height:38px}.team{gap:5px;padding:8px}.score-controls{margin:0}.score{font-size:18px}}</style><style>.q-edit[hidden]{display:none}</style>
+</head>
 <body><main class="app"><header><div><img class="logo" src="logo.gif" alt="GMA ♥ SEVEN"><div class="eyebrow">Корпоративный чемпионат</div><div class="brand">СВОЯК</div></div><div class="controls"><button class="btn" id="editBtn">Настроить игру</button><button class="btn" id="resetBtn">Новая игра</button><button class="btn primary" id="fullBtn">На весь экран</button></div></header><div class="roundbar"><div class="round-title" id="roundTitle"></div><div class="round-tabs"><button class="round-tab" data-round="0">Раунд 1</button><button class="round-tab" data-round="1">Раунд 2 ×2</button><button class="round-tab" data-round="2">Финал</button></div></div><section class="scorebar" id="scorebar"></section><section class="board" id="board"></section><div class="hint">Выберите стоимость вопроса. F — полный экран.</div></main><div class="modal-bg" id="dialog"><section class="modal"><button class="close" id="closeDialog">×</button><div class="points" id="dialogPoints"></div><div id="dialogBody"></div><div class="actions" id="dialogActions"></div></section></div><section class="editor" id="editor"><div class="editor-card"><button class="btn" id="closeEditor">← К игре</button><h2>Настройка игры</h2><div class="save-state" id="saveStatus">Загрузка…</div><p class="muted">Изменения сохраняются в этом браузере автоматически. Вопросы и участники редактируются отдельно.</p><div class="backup-tools"><button class="btn" id="exportBtn">Скачать резервную копию</button><button class="btn" id="importBtn">Загрузить копию</button><input id="importFile" type="file" accept="application/json,.json" hidden></div><div class="round-editor-tabs" id="editTabs"></div><div class="editor-actions"><button class="btn primary" data-save-editor>Сохранить и вернуться в игру</button></div><div id="editContent"></div><div class="editor-actions"><button class="btn primary" data-save-editor>Сохранить и вернуться в игру</button></div></div></section><div class="toast" id="toast"></div><script>(function gameApp() {
   const $=s=>document.querySelector(s), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const blank=()=>({q:'',a:'',hint:'',pass:false,bonus:false,modifier:'',media:null});
@@ -40,7 +41,7 @@
     base.questions=set(s.questions,base.questions);base.round2Questions=set(s.round2Questions,base.round2Questions);
     base.modifierTaken=s.modifierTaken||{};base.final={...blank(),...(s.final||{})};base.locked=!!s.locked;
     const players=Array.isArray(s.players)?s.players:Array.isArray(s.teams)?s.teams.flatMap(t=>Array.isArray(t.members)&&t.members.length>1?t.members.map((n,i)=>({name:n,avatar:i===0?t.avatar||'':''})):[{name:t.name||t.members?.[0]||'',avatar:t.avatar||''}]):[];
-    base.players=players.map(p=>({name:String(p.name||''),avatar:p.avatar||''}));
+    base.players=players.map(p=>({name:String(p.name||''),avatar:p.avatar||'',pendingSwaps:Array.isArray(p.pendingSwaps)?p.pendingSwaps:[]}));
     base.scores=base.players.map((_,i)=>Number(s.scores?.[i])||0);base.used=s.used&&typeof s.used==='object'?s.used:{};base.round=[0,1,2].includes(s.round)?s.round:0;
     return base;
   }
@@ -68,16 +69,93 @@
     $('#roundTitle').innerHTML=state.round===0?'Раунд 1 <span>· обычные вопросы</span>':state.round===1?'Раунд 2 <span>· стоимость ×2</span>':'Финал <span>· ставки баллов</span>';
     const board=$('#board');if(state.round===2){board.innerHTML='<button class="cell full" data-final style="grid-column:1/-1">Финальный вопрос</button>';return}
     const set=state.round===0?state.questions:state.round2Questions;
-    board.innerHTML=state.categories.map(c=>`<div class="category">${esc(c)}</div>`).join('')+Array.from({length:4},(_,r)=>state.categories.map((_,c)=>{const key=`${state.round}-${c}-${r}`,q=set[c][r],used=state.used[key];return `<button class="cell ${used?'used':''}" data-cell="${c}-${r}" ${used||!q.q?'disabled':''}>${used?'':q.q?(r+1)*100*(state.round+1):'·'}</button>`}).join('')).join('');
+    board.innerHTML=state.categories.map(c=>`<div class="category">${esc(c)}</div>`).join('')+Array.from({length:4},(_,r)=>state.categories.map((_,c)=>{const key=`${state.round}-${c}-${r}`,q=set[c][r],used=state.used[key] || (isModifier(q) && state.modifierTaken?.[key]), available=isModifier(q) || Boolean(q.q);return `<button class="cell ${used?'used':''}" data-cell="${c}-${r}" ${used||!available?'disabled':''}>${used?'':available?(r+1)*100*(state.round+1):'·'}</button>`}).join('')).join('');
   }
   const modal=(points,body,actions)=>{$('#dialogPoints').textContent=points;$('#dialogBody').innerHTML=body;$('#dialogActions').innerHTML=actions;$('#dialog').classList.add('open')};
   const close=()=>{$('#dialog').classList.remove('open');$('#dialogBody').innerHTML='';$('#dialogActions').innerHTML=''};
   const button=(label,action,cls='')=>`<button class="btn ${cls}" data-act="${action}">${esc(label)}</button>`;
   let current=null;
+  function isModifier(card) {
+    return card.modifier === 'flip' || card.modifier === 'swap';
+  }
+
+  function playerButtons(action, excluded = -1) {
+    return state.players.map((player, index) => index === excluded ? '' : button(player.name, action + index)).join('');
+  }
+
+  function offerModifier() {
+    const claimant = state.players.findIndex(player => player.pendingSwaps?.includes(current.key));
+    if (claimant !== -1) {
+      showSwapPartners(claimant);
+      return;
+    }
+    current.mode = 'offer';
+    modal('Скрытый модификатор', '<div class="question">Кто рискнёт взять?</div><p>Чтобы взять модификатор, нажми своё имя.</p>',
+      playerButtons('take-') + button('Никто не берёт', 'decline'));
+  }
+
+  function scoreLine(index, before) {
+    return '<div class="answer">' + esc(state.players[index].name) + ' · ' + before + ' → ' + state.scores[index] + '</div>';
+  }
+
+  function completeModifier(title, result) {
+    const key = current.key;
+    state.used[key] = true;
+    state.modifierTaken ||= {};
+    state.modifierTaken[key] = true;
+    current.mode = 'result';
+    persist();
+    render();
+    modal('Модификатор', '<div class="question">' + title + '</div>' + result, button('К табло', 'done', 'primary'));
+  }
+
+  function showSwapPartners(claimant) {
+    if (state.players.length < 2) {
+      state.players[claimant].pendingSwaps = state.players[claimant].pendingSwaps.filter(key => key !== current.key);
+      completeModifier('Обмен баллами', '<div class="answer">Для обмена нужен второй участник. Счёт прежний.</div>');
+      return;
+    }
+    current.chooser = claimant;
+    current.mode = 'partner';
+    modal('Обмен баллами', '<div class="question">' + esc(state.players[claimant].name) + ', с кем поменяешься баллами?</div>', playerButtons('exchange-', claimant));
+  }
+
+  function modifierAction(action) {
+    if (current.mode === 'result') {
+      if (action === 'done') { close(); current = null; }
+      return;
+    }
+    if (state.used[current.key]) return;
+    if (current.mode === 'offer') {
+      if (action === 'decline') { finish(); toast('Никто не взял модификатор'); return; }
+      if (!action.startsWith('take-')) return;
+      const claimant = Number(action.slice(5));
+      if (!state.players[claimant]) return;
+      if (current.q.modifier === 'flip') {
+        const before = state.scores[claimant] || 0;
+        state.scores[claimant] = -before || 0;
+        completeModifier('Плюс на минус', scoreLine(claimant, before));
+      } else {
+        (state.players[claimant].pendingSwaps ||= []).push(current.key);
+        persist();
+        showSwapPartners(claimant);
+      }
+      return;
+    }
+    if (current.mode !== 'partner' || !action.startsWith('exchange-')) return;
+    const other = Number(action.slice(9)), claimant = current.chooser;
+    if (!state.players[other] || other === claimant) return;
+    const first = state.scores[claimant] || 0, second = state.scores[other] || 0;
+    state.scores[claimant] = second;
+    state.scores[other] = first;
+    state.players[claimant].pendingSwaps = state.players[claimant].pendingSwaps.filter(key => key !== current.key);
+    completeModifier('Обмен баллами', scoreLine(claimant, first) + scoreLine(other, second));
+  }
   function question(c,r){if(!state.players.length){openEditor('players');toast('Сначала добавьте участников');return}
     const key=`${state.round}-${c}-${r}`,q=(state.round===0?state.questions:state.round2Questions)[c][r];
     current={key,q,value:(r+1)*100*(state.round+1),tried:[],answerer:null,chooser:null};
-    if(q.modifier&&!state.modifierTaken?.[key]){selectPlayer('Кто выбрал вопрос?','chooser');return}showQuestion();
+    if (isModifier(q)) { offerModifier(); return; }
+    showQuestion();
   }
   const heading=()=>`${current.value} очков`;
   function showQuestion(){const q=current.q;modal(heading(),`<div class="question">${esc(q.q)}</div>${media(q.media)}${current.hint?`<div class="answer">${esc(q.hint)}</div>`:''}`,button('Выбрать отвечающего','answer','primary')+(q.bonus&&!current.hint?button('Бонус · подсказка','hint','warn'):'')+button('Вопрос сгорает','burn'))}
@@ -87,12 +165,10 @@
   }
   function finish(){state.used[current.key]=true;persist();close();render();current=null}
   function act(a){if(!current)return;
-    if(a.startsWith('player-')){const i=+a.slice(7);if(current.mode==='chooser'){current.chooser=i;const m=current.q.modifier;
-      if(m==='flip'){state.modifierTaken=state.modifierTaken||{};state.modifierTaken[current.key]=true;state.scores[i]=-state.scores[i];persist();render();modal('Модификатор',`<div class="question">Плюс на минус</div><div class="answer">Счёт ${esc(state.players[i].name)} изменил знак</div>`,button('К вопросу','show','primary'));return}
-      if(m==='swap'){current.mode='swap';selectPlayer('С кем поменяться баллами?','swap',[i]);return}showQuestion();return}
-      if(current.mode==='swap'){state.modifierTaken=state.modifierTaken||{};state.modifierTaken[current.key]=true;const j=current.chooser;[state.scores[i],state.scores[j]]=[state.scores[j]||0,state.scores[i]||0];persist();render();showQuestion();return}
+    if (isModifier(current.q)) { modifierAction(a); return; }
+    if(a.startsWith('player-')){const i=+a.slice(7);
       if(current.mode==='recipient'){decide(i,true);return}decide(i);return}
-    if(a==='show'){showQuestion();return}if(a==='answer'){selectPlayer('Кто отвечает?','answer',current.tried);return}
+    if(a==='answer'){selectPlayer('Кто отвечает?','answer',current.tried);return}
     if(a==='recipient'){selectPlayer('Кому передали вопрос?','recipient',[...current.tried,current.answerer]);return}
     if(a==='hint'){current.hint=current.q.hint||'Подсказка не задана';showQuestion();return}
     if(a==='burn'){finish();toast('Вопрос сгорел');return}
@@ -114,12 +190,17 @@
     const set=editRound===0?state.questions:state.round2Questions;
     root.innerHTML=`<div class="round-editor-tabs">${button('Раунд 1','editround-0',editRound===0?'primary':'')}${button('Раунд 2','editround-1',editRound===1?'primary':'')}</div><button class="btn" data-lock>Защитить вопросы</button>`+state.categories.map((cat,c)=>`<div class="editor-section"><label class="field">Категория ${c+1}<input data-cat="${c}" value="${esc(cat)}"></label>${set[c].map((q,r)=>questionField(q,`${c}-${r}`,`${(r+1)*100*(editRound+1)} очков`)).join('')}</div>`).join('')+`<div class="editor-section"><h3>Финал</h3>${questionField(state.final,'final','Финальный вопрос')}</div>`;
   }
-  function questionField(q,id,label){return `<div class="editor-section"><h3>${label}</h3><div class="q-edit"><label class="field full">Вопрос<textarea data-field="q" data-id="${id}">${esc(q.q)}</textarea></label><label class="field">Ответ<input data-field="a" data-id="${id}" value="${esc(q.a)}"></label><label class="field">Подсказка<input data-field="hint" data-id="${id}" value="${esc(q.hint)}"></label>${id==='final'?'':`<label class="check"><input type="checkbox" data-field="pass" data-id="${id}" ${q.pass?'checked':''}> Передать другому</label><label class="check"><input type="checkbox" data-field="bonus" data-id="${id}" ${q.bonus?'checked':''}> Бонусная подсказка</label><label class="field">Модификатор<select data-field="modifier" data-id="${id}"><option value="">Нет</option><option value="flip" ${q.modifier==='flip'?'selected':''}>Плюс на минус</option><option value="swap" ${q.modifier==='swap'?'selected':''}>Обмен баллами</option></select></label>`}<label class="field">Фото или видео<input type="file" accept="image/*,video/*" data-question-media="${id}"></label>${q.media?`<button class="btn" data-clear-media="${id}">Удалить вложение</button>`:''}</div></div>`}
+  function questionField(q,id,label){return `<div class="editor-section"><h3>${label}</h3>${id==='final'?'':`<label class="field">Тип ячейки<select data-field="modifier" data-id="${id}"><option value="">Вопрос</option><option value="flip" ${q.modifier==='flip'?'selected':''}>Плюс на минус</option><option value="swap" ${q.modifier==='swap'?'selected':''}>Обмен баллами</option></select></label>`}<div class="q-edit" data-question-fields ${id!=='final'&&isModifier(q)?'hidden':''}><label class="field full">Вопрос<textarea data-field="q" data-id="${id}">${esc(q.q)}</textarea></label><label class="field">Ответ<input data-field="a" data-id="${id}" value="${esc(q.a)}"></label><label class="field">Подсказка<input data-field="hint" data-id="${id}" value="${esc(q.hint)}"></label>${id==='final'?'':`<label class="check"><input type="checkbox" data-field="pass" data-id="${id}" ${q.pass?'checked':''}> Передать другому</label><label class="check"><input type="checkbox" data-field="bonus" data-id="${id}" ${q.bonus?'checked':''}> Бонусная подсказка</label>`}<label class="field">Фото или видео<input type="file" accept="image/*,video/*" data-question-media="${id}"></label>${q.media?`<button class="btn" data-clear-media="${id}">Удалить вложение</button>`:''}</div></div>`}
   function getQ(id){if(id==='final')return state.final;const [c,r]=id.split('-').map(Number);return (editRound===0?state.questions:state.round2Questions)[c][r]}
   function fileData(file,cb){if(!file)return;const reader=new FileReader();reader.onload=()=>cb(reader.result);reader.onerror=()=>toast('Не удалось прочитать файл');reader.readAsDataURL(file)}
   $('#editor').addEventListener('input',e=>{const x=e.target,d=x.dataset;if(d.playerName!==undefined){state.players[+d.playerName].name=x.value;persist();render()}
     if(d.cat!==undefined){state.categories[+d.cat]=x.value;persist();render()}
-    if(d.field&&d.id){getQ(d.id)[d.field]=x.type==='checkbox'?x.checked:x.value;persist();render()}});
+    if(d.field&&d.id){
+      const card = getQ(d.id);
+      card[d.field] = x.type === 'checkbox' ? x.checked : x.value;
+      if (d.field === 'modifier') x.closest('.editor-section').querySelector('[data-question-fields]').hidden = isModifier(card);
+      persist();render();
+    }});
   $('#editor').addEventListener('change',e=>{const x=e.target,d=x.dataset,f=x.files?.[0];if(d.playerAvatar!==undefined&&f){const p=state.players[+d.playerAvatar];status('Загрузка аватара…');fileData(f,v=>{p.avatar=v;persist();renderEditor();render()})}
     if(d.questionMedia!==undefined&&f){const q=getQ(d.questionMedia);status('Загрузка вложения…');fileData(f,v=>{q.media={type:f.type.startsWith('video')?'video':'image',data:v};persist();renderEditor();render()})}});
   $('#editor').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
@@ -136,7 +217,7 @@
   document.querySelectorAll('[data-round]').forEach(b=>b.onclick=()=>{state.round=+b.dataset.round;persist();render()});
   $('#board').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.final!==undefined)openFinal();if(b.dataset.cell){const [c,r]=b.dataset.cell.split('-').map(Number);question(c,r)}};
   $('#scorebar').onclick=e=>{const b=e.target.closest('[data-adjust]');if(!b)return;const i=+b.dataset.adjust,v=prompt(`Изменить баллы участника ${state.players[i].name}. Введите число с минусом или без.`,`100`);if(v===null||!v.trim()||!Number.isFinite(Number(v)))return;state.scores[i]=(state.scores[i]||0)+Number(v);persist();render()};
-  $('#resetBtn').onclick=()=>{if(!confirm('Начать новую игру и обнулить баллы? Вопросы и участники сохранятся.'))return;state.scores=state.players.map(()=>0);state.used={};state.modifierTaken={};state.round=0;persist();render()};
+  $('#resetBtn').onclick=()=>{if(!confirm('Начать новую игру и обнулить баллы? Вопросы и участники сохранятся.'))return;state.scores=state.players.map(()=>0);state.used={};state.modifierTaken={};state.players.forEach(p=>delete p.pendingSwaps);state.round=0;persist();render()};
   $('#fullBtn').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#dialog').classList.contains('open')){$('#closeDialog').click()}else $('#closeEditor').click()}if(e.key.toLowerCase()==='f'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))$('#fullBtn').click()});
   $('#exportBtn').onclick=()=>{const blob=new Blob([JSON.stringify(state)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='svoyak-backup.json';a.click();URL.revokeObjectURL(url)};
